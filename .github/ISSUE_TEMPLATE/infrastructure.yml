@@ -1,0 +1,24 @@
+name: Repository infrastructure
+description: Propose documentation or foundational CI work
+title: "[Infra]: "
+labels: ["infrastructure"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and expected outcome
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Reviewable acceptance criteria
+    validations:
+      required: true
+  - type: checkboxes
+    id: boundary
+    attributes:
+      label: Scope
+      options:
+        - label: This request stays within repository documentation or foundational infrastructure
+          required: true

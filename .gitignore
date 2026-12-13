@@ -1,0 +1,39 @@
+# Local reference quarantine: never commit contents
+/.REF/
+
+# Imported workspace source notes; canonical portable documents are under docs/
+/DOCS/
+
+# Build outputs and generated artifacts
+/build/out/
+/build/tmp/
+/artifacts/*
+!/artifacts/README.md
+*.efi
+*.iso
+*.img
+*.raw
+*.qcow2
+*.erofs
+*.cpio
+*.profraw
+*.profdata
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Editor and operating system state
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key

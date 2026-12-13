@@ -1,0 +1,25 @@
+{
+  "manifestVersion": 1,
+  "environmentId": "agenticos-research-baseline",
+  "status": "proposal-only",
+  "description": "Versioned statement of toolchain identity requirements; not a container image or installed build toolchain.",
+  "platform": {
+    "os": "Linux",
+    "architecture": "declared per build"
+  },
+  "toolchainRequirements": {
+    "nativeCompiler": "Clang/LLVM version pinned per build",
+    "linker": "LLD version paired with compiler where required",
+    "python": "Python version pinned per environment",
+    "buildSystem": "declare exact make/CMake/Ninja versions as applicable"
+  },
+  "reproducibility": {
+    "networkAccess": "declare per task; off by default during build action where feasible",
+    "inputs": "content or revision pinned",
+    "environmentImage": "immutable digest when an OCI environment is introduced"
+  },
+  "notes": [
+    "No toolchain is installed or executed by this manifest.",
+    "Target-specific native optimization requires a declared baseline and compatibility policy."
+  ]
+}
