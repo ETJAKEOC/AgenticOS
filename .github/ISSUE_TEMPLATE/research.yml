@@ -1,0 +1,31 @@
+name: Research proposal
+description: Propose an evidence-based research task
+title: "[Research]: "
+labels: ["research"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Research question
+      description: What specific uncertainty should the research resolve?
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: Related decision or roadmap item
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Known primary sources and evidence needed
+    validations:
+      required: false
+  - type: checkboxes
+    id: boundary
+    attributes:
+      label: Scope
+      options:
+        - label: This request does not authorize OS implementation or privileged changes
+          required: true
