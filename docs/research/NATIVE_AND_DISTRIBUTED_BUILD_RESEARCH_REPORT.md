@@ -1,11 +1,12 @@
 # AgenticOS — Native Engineering & Distributed Build Fabric Research Report (Workstream C)
 
 **Document Identifier**: AOS-DOC-DISTBUILD-RESEARCH-REV3  
-**Revision**: Revision 3.0 — PROPOSED FOR OPERATOR_APPROVAL  
+**Revision**: Revision 3.1 — PROPOSED FOR OPERATOR_APPROVAL  
 **Creation Date**: December 12, 2026  
-**Last Modified Date**: December 12, 2026  
+**Last Modified Date**: December 14, 2026  
 **Status**: PROPOSED (Awaiting Operator Review — Implementation Authorization NOT GRANTED)  
 **Branch**: `architecture/phase-2-reconciliation`  
+**Change Summary**: Revision 3.1 technical remediation incorporating Devin audit findings (§5): clarifying Kbuild ThinLTO (`CONFIG_LTO_CLANG_THIN_DIST`) and LLVM DTLTO (`-fthinlto-distributor`) as local task list generators requiring a custom network distributor adapter (`agenticos-thinlto-adapter`).
 
 ---
 
@@ -22,7 +23,7 @@ root = Card([header, ltoTable, followUps])
 header = CardHeader("Distributed ThinLTO Technical Comparison", "Linux 7.3 Kbuild vs LLVM Integrated DTLTO")
 ltoTable = Table([
   Col("Feature / Dimension", ["Target Scope", "Orchestration Interface", "Compilation Stages", "Worker Toolchain Constraint", "Artifact Transfer Payload", "Debugging & Reproducibility"]),
-  Col("Linux 7.3 Kbuild (CONFIG_LTO_CLANG_THIN_DIST)", ["Linux Kernel compilation (vmlinuz & kernel modules)", "Kbuild Makefile targets exposing backend JSON task lists", "1. Frontend bitcode (.o)\n2. Thin-link summary (ld.lld)\n3. Distributed backend tasks\n4. Final vmlinux link", "Strict match: Clang/LLVM major.minor version on all workers", "Bitcode .o files + ThinLTO summary index + task JSON", "Reproducible via fixed toolchain containers & SHA-256 bitcode manifests"]),
+  Col("Linux 7.3 Kbuild (CONFIG_LTO_CLANG_THIN_DIST)", ["Linux Kernel compilation (vmlinuz & kernel modules)", "Kbuild Makefile targets exposing local backend task lists", "1. Frontend bitcode (.o)\n2. Thin-link summary (ld.lld)\n3. Local backend tasks\n4. Final vmlinux link", "Strict match: Clang/LLVM major.minor version on all workers", "Bitcode .o files + ThinLTO summary index + task payload", "Reproducible via fixed toolchain containers & SHA-256 bitcode manifests"]),
   Col("LLVM Integrated DTLTO (-fthinlto-distributor)", ["Userland C/C++ applications & native libraries", "LLD linker callback plugin interface (-Xthinlto-distributor)", "1. Frontend bitcode (.o)\n2. LLD thin-link\n3. External worker task dispatch\n4. LLD final native link", "Strict match: Clang/LLVM major.minor version on all workers", "Bitcode .o files + ThinLTO summary index + task payload", "Reproducible via fixed toolchain containers & SHA-256 bitcode manifests"])
 ])
 followUps = FollowUpBlock([
@@ -30,6 +31,10 @@ followUps = FollowUpBlock([
   FollowUpItem("Review Distributed Build Fabric Spec", @ToAssistant("Proceed to review docs/DISTRIBUTED_BUILD_FABRIC.md."))
 ])
 ```
+
+### Clarification on Remote Execution:
+* Upstream `CONFIG_LTO_CLANG_THIN_DIST` in Linux Kbuild and `-fthinlto-distributor` in LLVM DTLTO **do NOT include a built-in network RPC protocol**. They expose local task lists and distributor callbacks.
+* **AgenticOS Adapter Requirement**: AgenticOS implements a custom network distributor adapter (`agenticos-thinlto-adapter`) to serialize ThinLTO bitcode payloads and transfer backend tasks across network sockets to disposable build workers (`agenticos-build-worker`).
 
 ---
 
@@ -58,7 +63,7 @@ The AgenticOS Distributed Build Fabric enables heavy compilation tasks to be off
 |  |             Build Coordinator (agenticos-build-coordinator)                 |  |
 |  |  - Receives build requests & bitcode translation units                         |  |
 |  |  - Parses ThinLTO summary index & backend task graph                           |  |
-|  |  - Dispatches tasks to workers based on RAM/CPU capabilities & locality        |  |
+|  |  - Dispatches tasks to workers via agenticos-thinlto-adapter                   |  |
 |  |  - Manages Content-Addressed Object Cache (SHA-256 bitcode index)              |  |
 |  +-------------------------------------+---------------------------------------+  |
 |                                        |                                          |
