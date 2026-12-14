@@ -1,11 +1,11 @@
 # AgenticOS
 
-**Repository:** [ETJAKEOC/AgenticOS](https://github.com/ETJAKEOC/AgenticOS)
-**Project state:** Pre-alpha; architecture and engineering foundation
-**Architecture decisions:** Proposed unless explicitly marked otherwise
-**Implementation authorization:** Documentation, research, governance, and foundational CI only
+**Repository:** [ETJAKEOC/AgenticOS](https://github.com/ETJAKEOC/AgenticOS)  
+**Project state:** Pre-alpha; architecture and engineering foundation  
+**Architecture decisions:** Proposed unless explicitly marked otherwise  
+**Implementation authorization:** Documentation, research, governance, and foundational CI only  
 
-AgenticOS is a proposed AI-native, hardware-aware Linux operating environment and software ecosystem. Its deterministic system functions and security controls must remain useful without AI inference. This repository is the intended portable source of truth for architecture, research, governance, build infrastructure, and later implementation planning.
+AgenticOS is an AI-native, hardware-aware Linux operating environment and software ecosystem. Its deterministic system functions and security controls must remain useful without AI inference. This repository is the intended portable source of truth for architecture, research, governance, build infrastructure, and later implementation planning.
 
 > No Linux distribution, kernel changes, boot image, package manager, build coordinator, or optimization engine is implemented or authorized by this foundation work.
 
@@ -53,3 +53,7 @@ python3 -m unittest discover -s tests/infrastructure
 ```
 
 These checks validate repository documents and metadata only. They do not build or boot an operating system, verify upstream claims beyond cited sources, prove artifact provenance, or measure performance.
+
+## License
+
+AgenticOS is licensed under the **GNU Affero General Public License v3.0 (AGPLv3)**. See [`LICENSE`](LICENSE) and [`docs/governance/LICENSE_STATUS.md`](docs/governance/LICENSE_STATUS.md).
