@@ -1,12 +1,12 @@
 # AgenticOS — Boot Architecture Specification
 
 **Document Identifier**: AOS-DOC-BOOT-REV3  
-**Revision**: Revision 3.1 — PROPOSED FOR OPERATOR_APPROVAL  
+**Revision**: Revision 3.2 — PROPOSED FOR OPERATOR_APPROVAL  
 **Creation Date**: December 12, 2026  
 **Last Modified Date**: December 14, 2026  
 **Status**: PROPOSED (Awaiting Operator Review — Implementation Authorization NOT GRANTED)  
 **Branch**: `architecture/phase-2-reconciliation`  
-**Change Summary**: Revision 3.1 technical remediation incorporating Devin audit findings (B1–B11 failure contracts): PID 1 stub wrapper handoff contract, dm-verity root-of-trust, OverlayFS upper layer fallback, boot-attempt tries counter (`tries-left=3`), and empirical benchmark gates for EROFS.
+**Change Summary**: Revision 3.2 final architecture corrections incorporating PID 1 Option A (`execve()` handoff model), systemd-boot EFI variable boot counting (`tries-left=3`), hardware watchdog coordination, NVRAM write failure fallback, and complete Secure Boot dm-verity trust chain.
 
 ---
 
@@ -15,67 +15,102 @@
 AgenticOS boots as a **Python-native, UKI-centric, immutable Linux operating environment**.
 
 ### Core Boot Invariants:
-1. **Self-Contained Stage 0 Core**: System boot and emergency recovery are 100% self-contained in the UKI binary (`agenticos-core.efi`) and do not depend on external package repositories, operational rootfs integrity, or network connectivity.
-2. **Authenticated Root-of-Trust**: The dm-verity root hash is embedded directly into the signed `.cmdline` section of the UKI PE executable, binding kernel, initramfs, and rootfs verification to the UEFI Secure Boot signature.
-3. **PID 1 Wrapper Permanence**: `agenticos-boot-stub` (a minimal static C/Rust binary) executes as PID 1 throughout system uptime, trapping kernel signals (`SIGCHLD`, `SIGTERM`), managing process reaping, and executing Python initialization scripts (`boot.py`) as child processes to prevent kernel panics on Python exceptions.
+1. **Self-Contained Stage 0 Core** [`UPSTREAM-SUPPORTED`]: System boot and emergency recovery are 100% self-contained in the UKI binary (`agenticos-core.efi`) and do not depend on external package repositories, operational rootfs integrity, or network connectivity.
+2. **Authenticated Root-of-Trust** [`UPSTREAM-SUPPORTED`]: The dm-verity root hash is embedded directly into the signed `.cmdline` section of the UKI PE executable, binding kernel, initramfs, and rootfs verification to the UEFI Secure Boot signature.
+3. **Clean Process Ownership Handoff** [`PROPOSED`]: Early boot initialization is executed by `agenticos-boot-stub` (a minimal static C/Rust binary). After verifying rootfs and mounting OverlayFS, `agenticos-boot-stub` uses `execve()` to replace itself cleanly with `agenticos-sysd` as permanent PID 1.
 
 ---
 
-## 2. UKI Section Alignment & PE Structure
+## 2. Process Ownership & PID 1 Handoff (Option A Selection)
 
-A Unified Kernel Image (UKI) is a single UEFI PE executable (`agenticos-core.efi`) packaging:
-* `.stub`: `systemd-stub` / EFI stub entrypoint code.
-* `.linux`: Linux kernel executable (`vmlinuz`).
-* `.initrd`: Embedded initramfs archive containing static `agenticos-boot-stub` & static Python 3 runtime.
-* `.cmdline`: **Signed kernel command line** containing built-in boot parameters and dm-verity root hash.
-* `.osrel`: Operating system release identity metadata (`os-release`).
-
-*Clarification*: UKI is a packaging container. Compiler LTO/PGO optimizations apply to constituent binaries (`vmlinuz`, native initramfs executables) *before* assembly into the `.efi` PE container.
-
----
-
-## 3. Explicit Boot & Recovery Contracts
-
-### Contract 1: PID 1 Handoff & Process Supervision
-- `agenticos-boot-stub` executes as `/init` (PID 1).
-- It mounts `/proc`, `/sys`, `/dev`, sets up non-blocking `signalfd` signal delivery, and executes `boot.py` via `fork()` + `waitpid()`.
-- `agenticos-boot-stub` **remains permanent PID 1 supervisor** throughout uptime. If `boot.py` or Stage 1 `agenticos-sysd` crashes, the stub traps the failure, logs to serial console, and enters Stage 0 emergency recovery without triggering a kernel panic.
-
-### Contract 2: dm-verity Root-of-Trust Binding
-- The dm-verity root hash is embedded inside the signed `.cmdline` section of `agenticos-core.efi`.
-- Because the entire PE binary is signed by the UEFI Secure Boot key, the dm-verity root hash is authenticated at UEFI boot time. An attacker who modifies the rootfs image or hash tree on disk cannot forge the signed `.cmdline` root hash.
-
-### Contract 3: OverlayFS Upper-Layer Contract & Fallback
-- The persistent upper directory lives on a dedicated storage partition (`/dev/disk/by-label/AOS-STATE`).
-- EROFS read-only rootfs (`/usr`, `/lib`, `/bin`) acts as lower layer.
-- If the upper layer is missing, damaged, or unmountable, `boot.py` automatically mounts an in-memory `tmpfs` upper layer, allowing Stage 0/1 to boot into a read-only recovery state.
-
-### Contract 4: Boot Attempt Counter & Automatic Rollback
-- Implements `systemd-boot` / EFI variable boot counting (`tries-left=3`).
-- Stage 1 `agenticos-sysd` must issue a successful readiness heartbeat to `/sys/fs/cgroup/agenticos` within 60 seconds of boot.
-- If Stage 1 fails or panics before heartbeat confirmation, the hardware watchdog or bootloader decrements `tries-left`. When `tries-left == 0`, the bootloader automatically rolls back to `gen-N-1.erofs`.
-
-### Contract 5: EROFS Benchmark Gate
-- Universal percentage performance claims are removed.
-- Milestone M0-B / M2 establishes a benchmark gate comparing EROFS (LZ4 vs uncompressed), SquashFS, and ext4 on the target hardware under real IOPS workloads before finalizing ADR-0013.
-
----
-
-## 4. Summary Boot Flow Diagram
+AgenticOS formally adopts **Option A (Native Bootstrap Execve Replacement Model)** for process ownership:
 
 ```
-[ UEFI Firmware ] ──(Verifies Secure Boot Signature)──> [ agenticos-core.efi ]
-                                                               │
-[ Stage 0 Core ]  <──(Executes .stub & vmlinuz)────────────────┘
-       │
-       ├──> agenticos-boot-stub (PID 1 Wrapper)
-       │         │
-       │         └──> forks boot.py (Verifies dm-verity root hash from signed .cmdline)
-       │                   │
-       │                   ├──> Mounts EROFS ro rootfs to /sysroot
-       │                   ├──> Mounts OverlayFS upper layer (/dev/disk/by-label/AOS-STATE)
-       │                   └──> Handoff to Stage 1 agenticos-sysd (60s heartbeat timer)
-       │                                 │
-       │                           [ Heartbeat OK ] ──> Reset tries-left = 3
-       │                           [ Heartbeat Fail ] ──> Fallback to gen-N-1.erofs
+[ Stage 0: agenticos-boot-stub (PID 1) ]
+  ├── 1. Mounts /proc, /sys, /dev
+  ├── 2. Reads & verifies dm-verity root hash from signed .cmdline
+  ├── 3. Mounts EROFS ro rootfs to /sysroot & OverlayFS upper layer
+  ├── 4. Executes pivot_root()
+  └── 5. Calls execve("/usr/bin/agenticos-sysd", ...)
+            │
+            ▼ (Clean Execve Process Replacement)
+[ Stage 1: agenticos-sysd (Permanent PID 1) ]
+  ├── Inherits PID 1 and handles all POSIX signals (SIGCHLD, SIGTERM)
+  ├── Arms 60-second hardware watchdog (/dev/watchdog)
+  ├── Launches system services & verifies readiness
+  └── Sends sd_notify readiness signal & resets EFI tries counter
+```
+
+### Rationale for Option A Selection:
+- **Clean Process Hierarchy**: Eliminates dual-supervisor complexity. Stage 0 memory is completely reclaimed by the kernel after `execve()`.
+- **Standard Linux Practice**: Aligns with established Linux initramfs handoff semantics (dracut / systemd handoff).
+- **Crash Recovery**: If `agenticos-sysd` crashes during boot before readiness confirmation, the hardware watchdog fires at 60s, resetting the machine and triggering automatic boot-counter rollback.
+
+---
+
+## 3. Secure Boot & dm-verity End-to-End Trust Chain
+
+$$\text{UEFI Key (PK/KEK/db)} \longrightarrow \text{Secure Boot PE Signature} \longrightarrow \text{agenticos-core.efi} \longrightarrow \text{Signed .cmdline (dm-verity Root Hash)} \longrightarrow \text{dm-verity Driver} \longrightarrow \text{EROFS RootFS} \longrightarrow \text{Stage 1 Activation}$$
+
+```
++-----------------------------------------------------------------------------------+
+|                        Secure Boot & dm-verity Trust Chain                        |
+|                                                                                   |
+|  1. Hardware / UEFI Firmware (PK / KEK / db Keyring)                              |
+|     │                                                                             |
+|     ▼ (Verifies PE Authenticode Signature)                                        |
+|  2. agenticos-core.efi (Signed Unified Kernel Image)                              |
+|     ├── .stub   (systemd-stub / EFI stub code)                                   |
+|     ├── .linux  (Linux kernel vmlinuz)                                           |
+|     ├── .initrd (Embedded initramfs + agenticos-boot-stub)                        |
+|     └── .cmdline (HARDCODED & SIGNED Command Line + dm-verity Root Hash)          |
+|     │                                                                             |
+|     ▼ (Kernel dm-verity driver mounts ro rootfs using signed root hash)          |
+|  3. dm-verity Verified Block Device (/dev/mapper/rootfs)                          |
+|     │                                                                             |
+|     ▼ (Mounts read-only EROFS image)                                              |
+|  4. Immutable EROFS Root Filesystem (/usr, /lib, /bin)                            |
+|     │                                                                             |
+|     ▼ (Executes pivot_root and Stage 1 activation via execve)                     |
+|  5. Stage 1 Activation (agenticos-sysd as PID 1)                                  |
++-----------------------------------------------------------------------------------+
+```
+
+### Attack Vector Countermeasures:
+1. **UKI Substitution**: Blocked by UEFI Secure Boot signature check. Unsigned or modified UKI binaries fail firmware verification.
+2. **Command-Line Override**: Blocked by embedding `.cmdline` directly inside the signed UKI PE executable. External command line overrides are forbidden in UKI production builds.
+3. **RootFS Image Tampering**: Blocked by dm-verity kernel driver. Any altered block on disk violates the Merkle tree hash comparison against the authenticated root hash, returning I/O error (`EIO`).
+4. **Root Hash Spoofing**: Blocked because the root hash is embedded inside the signed `.cmdline` section of the UKI PE binary. Replacing the hash on disk requires re-signing the UKI with the private UEFI signing key.
+
+---
+
+## 4. Boot Selection, Watchdog, & Generation Rollback Protocol
+
+```
+1. UEFI Firmware / Boot Manager (systemd-boot)
+   ├── Reads EFI Variable `AgenticOSBootTries` (default: 3)
+   ├── If `AgenticOSBootTries > 0`: Selects `agenticos-core-gen-N.efi` (Active Generation)
+   └── If `AgenticOSBootTries == 0`: Falls back to `agenticos-core-gen-N-1.efi` (Previous Generation)
+
+2. Stage 0 UKI Execution
+   ├── Decrements `AgenticOSBootTries` counter (e.g. 3 -> 2) in EFI NVRAM via efivarfs
+   └── Boots Linux Kernel + initramfs (agenticos-boot-stub)
+
+3. Stage 1 Service Handoff & Watchdog Timer
+   ├── agenticos-boot-stub mounts rootfs, executes pivot_root, calls execve() -> agenticos-sysd
+   ├── Hardware Watchdog (/dev/watchdog) armed for 60 seconds
+   └── Stage 1 initialization begins
+
+4. Readiness Confirmation (Success Path)
+   ├── agenticos-sysd verifies critical services and sends readiness signal (sd_notify)
+   ├── Hardware Watchdog disarmed / petted by watchdog daemon
+   └── EFI Variable `AgenticOSBootTries` reset back to 3 (Successful Boot Confirmed!)
+
+5. Failed Boot & Fallback Detection (Failure Paths)
+   ├── Path 5a (Software Timeout): If 60s passes without readiness confirmation, sysd issues reboot
+   └── Path 5b (Hardware Watchdog Reset): If system hangs, Hardware Watchdog fires at 60s, triggering hard reset
+   └── On Next Reboot: systemd-boot sees `AgenticOSBootTries == 2` (or 0) and boots `gen-N-1.efi`!
+
+6. NVRAM Write Failure Fallback (Corrupted / Read-Only EFI NVRAM)
+   └── If EFI NVRAM writes fail (e.g. broken SPI flash), system falls back to a file-based boot counter on the ESP (/EFI/agenticos/boot_counter.json) or read-only failsafe boot mode.
 ```
